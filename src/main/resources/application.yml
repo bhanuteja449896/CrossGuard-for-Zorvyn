@@ -1,0 +1,136 @@
+# ===========================================
+# Zorvyn Cross-Border Validator Configuration
+# ===========================================
+
+spring:
+  application:
+    name: zorvyn-crossborder-validator
+
+  # R2DBC PostgreSQL Configuration
+  r2dbc:
+    url: r2dbc:postgresql://${POSTGRES_HOST:localhost}:${POSTGRES_PORT:5432}/${POSTGRES_DB:zorvyn}
+    username: ${POSTGRES_USER:postgres}
+    password: ${POSTGRES_PASSWORD:postgres}
+    pool:
+      initial-size: 5
+      max-size: 20
+      max-idle-time: 30m
+
+  # MongoDB Configuration
+  data:
+    mongodb:
+      uri: mongodb://${MONGO_HOST:localhost}:${MONGO_PORT:27017}/${MONGO_DB:zorvyn_audit}
+      auto-index-creation: true
+    redis:
+      host: ${REDIS_HOST:localhost}
+      port: ${REDIS_PORT:6379}
+      password: ${REDIS_PASSWORD:}
+      timeout: 2000ms
+
+  # Kafka Configuration
+  kafka:
+    bootstrap-servers: ${KAFKA_BOOTSTRAP_SERVERS:localhost:9092}
+    producer:
+      key-serializer: org.apache.kafka.common.serialization.StringSerializer
+      value-serializer: org.apache.kafka.common.serialization.StringSerializer
+      acks: all
+      retries: 3
+
+# Server Configuration
+server:
+  port: ${SERVER_PORT:8080}
+  shutdown: graceful
+
+# Actuator/Metrics Configuration
+management:
+  endpoints:
+    web:
+      exposure:
+        include: health,info,prometheus,metrics,env
+      base-path: /actuator
+  endpoint:
+    health:
+      show-details: when_authorized
+      probes:
+        enabled: true
+  metrics:
+    tags:
+      application: ${spring.application.name}
+    export:
+      prometheus:
+        enabled: true
+
+# OpenAPI/Swagger Configuration
+springdoc:
+  api-docs:
+    path: /v3/api-docs
+  swagger-ui:
+    path: /swagger-ui.html
+    operations-sorter: method
+    tags-sorter: alpha
+    display-request-duration: true
+
+# Zorvyn Custom Configuration
+zorvyn:
+  # JWT Configuration
+  jwt:
+    secret: ${JWT_SECRET:zorvyn-secret-key-for-jwt-signing-minimum-256-bits-long-production}
+    expiration: ${JWT_EXPIRATION:86400000}
+
+  # Kafka Topics
+  kafka:
+    enabled: ${KAFKA_ENABLED:true}
+    topics:
+      validation-events: validation-events
+      alerts: compliance-alerts
+      override-events: override-events
+
+  # Dynamic Configuration
+  config:
+    cache-refresh-rate: ${CONFIG_CACHE_REFRESH:300000}
+
+  # Webhook Configuration
+  webhook:
+    enabled: ${WEBHOOK_ENABLED:false}
+    url: ${WEBHOOK_URL:}
+
+# Resilience4j Configuration
+resilience4j:
+  circuitbreaker:
+    instances:
+      validationService:
+        register-health-indicator: true
+        sliding-window-size: 10
+        failure-rate-threshold: 50
+        wait-duration-in-open-state: 30s
+        permitted-number-of-calls-in-half-open-state: 5
+        automatic-transition-from-open-to-half-open-enabled: true
+      bulkValidationService:
+        sliding-window-size: 20
+        failure-rate-threshold: 60
+        wait-duration-in-open-state: 60s
+  ratelimiter:
+    instances:
+      validationRateLimiter:
+        limit-for-period: 100
+        limit-refresh-period: 1m
+        timeout-duration: 500ms
+  retry:
+    instances:
+      validationRetry:
+        max-attempts: 3
+        wait-duration: 100ms
+        retry-exceptions:
+          - java.net.ConnectException
+          - java.util.concurrent.TimeoutException
+
+# Logging Configuration
+logging:
+  level:
+    root: INFO
+    com.bhanu.zorvyn: DEBUG
+    org.springframework.r2dbc: DEBUG
+    org.springframework.data.mongodb: DEBUG
+    io.github.resilience4j: INFO
+  pattern:
+    console: "%d{yyyy-MM-dd HH:mm:ss.SSS} [%thread] %-5level %logger{36} - %msg%n"

@@ -1,0 +1,170 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: zorvyn-validator
+  namespace: zorvyn
+  labels:
+    app: zorvyn-validator
+    version: v1
+spec:
+  replicas: 3
+  selector:
+    matchLabels:
+      app: zorvyn-validator
+  template:
+    metadata:
+      labels:
+        app: zorvyn-validator
+        version: v1
+      annotations:
+        prometheus.io/scrape: "true"
+        prometheus.io/port: "8080"
+        prometheus.io/path: "/actuator/prometheus"
+    spec:
+      serviceAccountName: zorvyn-sa
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 1001
+        fsGroup: 1001
+      containers:
+        - name: validator
+          image: zorvyn/crossborder-validator:latest
+          imagePullPolicy: Always
+          ports:
+            - name: http
+              containerPort: 8080
+              protocol: TCP
+          env:
+            - name: SPRING_PROFILES_ACTIVE
+              value: "kubernetes"
+            - name: POSTGRES_HOST
+              valueFrom:
+                configMapKeyRef:
+                  name: zorvyn-config
+                  key: postgres.host
+            - name: POSTGRES_PORT
+              valueFrom:
+                configMapKeyRef:
+                  name: zorvyn-config
+                  key: postgres.port
+            - name: POSTGRES_DB
+              valueFrom:
+                configMapKeyRef:
+                  name: zorvyn-config
+                  key: postgres.database
+            - name: POSTGRES_USER
+              valueFrom:
+                secretKeyRef:
+                  name: zorvyn-secrets
+                  key: postgres.username
+            - name: POSTGRES_PASSWORD
+              valueFrom:
+                secretKeyRef:
+                  name: zorvyn-secrets
+                  key: postgres.password
+            - name: MONGO_HOST
+              valueFrom:
+                configMapKeyRef:
+                  name: zorvyn-config
+                  key: mongo.host
+            - name: MONGO_PORT
+              valueFrom:
+                configMapKeyRef:
+                  name: zorvyn-config
+                  key: mongo.port
+            - name: MONGO_DB
+              valueFrom:
+                configMapKeyRef:
+                  name: zorvyn-config
+                  key: mongo.database
+            - name: REDIS_HOST
+              valueFrom:
+                configMapKeyRef:
+                  name: zorvyn-config
+                  key: redis.host
+            - name: REDIS_PORT
+              valueFrom:
+                configMapKeyRef:
+                  name: zorvyn-config
+                  key: redis.port
+            - name: KAFKA_BOOTSTRAP_SERVERS
+              valueFrom:
+                configMapKeyRef:
+                  name: zorvyn-config
+                  key: kafka.bootstrap.servers
+            - name: JWT_SECRET
+              valueFrom:
+                secretKeyRef:
+                  name: zorvyn-secrets
+                  key: jwt.secret
+          resources:
+            requests:
+              cpu: "500m"
+              memory: "512Mi"
+            limits:
+              cpu: "2000m"
+              memory: "2Gi"
+          livenessProbe:
+            httpGet:
+              path: /actuator/health/liveness
+              port: 8080
+            initialDelaySeconds: 60
+            periodSeconds: 10
+            timeoutSeconds: 5
+            failureThreshold: 3
+          readinessProbe:
+            httpGet:
+              path: /actuator/health/readiness
+              port: 8080
+            initialDelaySeconds: 30
+            periodSeconds: 5
+            timeoutSeconds: 3
+            failureThreshold: 3
+          volumeMounts:
+            - name: tmp
+              mountPath: /tmp
+      volumes:
+        - name: tmp
+          emptyDir: {}
+      affinity:
+        podAntiAffinity:
+          preferredDuringSchedulingIgnoredDuringExecution:
+            - weight: 100
+              podAffinityTerm:
+                labelSelector:
+                  matchExpressions:
+                    - key: app
+                      operator: In
+                      values:
+                        - zorvyn-validator
+                topologyKey: kubernetes.io/hostname
+      topologySpreadConstraints:
+        - maxSkew: 1
+          topologyKey: topology.kubernetes.io/zone
+          whenUnsatisfiable: ScheduleAnyway
+          labelSelector:
+            matchLabels:
+              app: zorvyn-validator
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: zorvyn-validator
+  namespace: zorvyn
+  labels:
+    app: zorvyn-validator
+spec:
+  type: ClusterIP
+  ports:
+    - port: 80
+      targetPort: 8080
+      protocol: TCP
+      name: http
+  selector:
+    app: zorvyn-validator
+---
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: zorvyn-sa
+  namespace: zorvyn
